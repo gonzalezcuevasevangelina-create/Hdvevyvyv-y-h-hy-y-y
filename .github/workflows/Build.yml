@@ -1,0 +1,58 @@
+name: Compilar Android64
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Android64
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar el repositorio
+        uses: actions/checkout@v5
+
+      - name: Ordenar archivos
+        shell: bash
+        run: |
+          echo "Archivos encontrados:"
+          find . -type f -not -path './.git/*'
+
+          # Descomprimir los zip que se hayan subido
+          mkdir -p _zip
+          find . -type f -name '*.zip' -not -path './_zip/*' -exec sh -c 'unzip -oq "$1" -d "_zip/$(basename "$1" .zip)"' _ {} \;
+
+          # Busca primero los archivos sueltos y luego dentro de los zip
+          buscar() {
+            f=$(find . -type f -name "$1" -not -path './.git/*' -not -path './_zip/*' -not -path './proyecto/*' | head -n 1)
+            [ -n "$f" ] || f=$(find ./_zip -type f -name "$1" | head -n 1)
+            echo "$f"
+          }
+
+          mkdir -p proyecto/src
+          falta=0
+          for par in "mod.json:mod.json" "CMakeLists.txt:CMakeLists.txt" "main.cpp:src/main.cpp" "about.md:about.md"; do
+            nombre=${par%%:*}
+            destino=proyecto/${par#*:}
+            origen=$(buscar "$nombre")
+            if [ -n "$origen" ]; then
+              cp "$origen" "$destino"
+              echo "$origen -> $destino"
+            elif [ "$nombre" != "about.md" ]; then
+              echo "::error::Falta el archivo $nombre"
+              falta=1
+            fi
+          done
+          exit $falta
+
+      - name: Compilar mod
+        id: build
+        uses: geode-sdk/build-geode-mod@main
+        with:
+          target: Android64
+          path: proyecto
+
+      - name: Subir mod
+        uses: actions/upload-artifact@v6
+        with:
+          name: mod
+          path: ${{ steps.build.outputs.build-output }}
